@@ -2,10 +2,10 @@
 AWSTemplateFormatVersion: "2010-09-09"
 
 Parameters:
-  GitHubRepo:
+  GitHubRepoId:
     Type: String
-    Default: devworks25/fashion-ecommerce-microservices
-    Description: owner/name of the repository that may deploy
+    Default: devworks25@8733261/fashion-ecommerce-microservices@1504090807
+    Description: The repository that may deploy, as GitHub sends it (owner@id/name@id)
   ApiId:
     Type: String
     Default: 00dnntmzzb
@@ -40,7 +40,7 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubRepo}:ref:refs/heads/main"
+                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubRepoId}:ref:refs/heads/main"
       Policies:
         - PolicyName: deploy
           PolicyDocument:
