@@ -376,9 +376,14 @@ Resources:
       Environment:
         Variables:
           ORDERS_TABLE: !Ref OrdersTable
+          SHIPMENTS_TABLE: !Ref ShipmentsTable
           INVENTORY_FUNCTION_NAME: !Ref InventoryFunction
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref OrdersTable }
+        - Statement:
+            - Effect: Allow
+              Action: dynamodb:PutItem
+              Resource: !GetAtt ShipmentsTable.Arn
         - LambdaInvokePolicy: { FunctionName: !Ref InventoryFunction }
   OrderIntegration:
     Type: AWS::ApiGatewayV2::Integration

@@ -34,7 +34,7 @@ async function callOrder(payload: object): Promise<any> {
   if (result.FunctionError) throw new Error(`Order service failed: ${result.FunctionError}`);
   const data = JSON.parse(Buffer.from(result.Payload!).toString());
   if (data.error) throw new HttpError(data.error.status, data.error.message);
-  return data.order;
+  return data.shipment ?? data.order;
 }
 
 // Working days skip Sundays.
@@ -117,39 +117,15 @@ export async function createShipment(body: any) {
     throw new HttpError(409, "That tracking number is already used.");
   }
 
-  // Mark the order SHIPPED first, so the customer cannot cancel it while we continue.
-  const order = await callOrder({
-    action: "setStatus",
-    order_id: orderId,
-    from: ["CONFIRMED"],
-    to: "SHIPPED",
-    extra: { shipment_id: shipmentId, tracking_number: tracking },
-  });
-
   const rules = await getRules();
-  const now = new Date().toISOString();
-  const shipment = {
-    shipment_id: shipmentId,
+  return callOrder({
+    action: "ship",
     order_id: orderId,
-    customer_id: order.customer_id,
-    carrier: body.carrier ? String(body.carrier) : rules.default_carrier,
+    shipment_id: shipmentId,
     tracking_number: tracking,
-    shipping_method: order.shipping_method,
-    shipment_status: "LABEL_CREATED",
-    estimated_delivery_date: order.estimated_delivery_date,
-    shipping_address: order.shipping_address,
-    events: [{ status: "LABEL_CREATED", location: body.location, occurred_at: now }],
-    created_at: now,
-    updated_at: now,
-  };
-  await db.send(
-    new PutCommand({
-      TableName: SHIPMENTS_TABLE,
-      Item: shipment,
-      ConditionExpression: "attribute_not_exists(shipment_id)",
-    })
-  );
-  return shipment;
+    carrier: body.carrier ? String(body.carrier) : rules.default_carrier,
+    location: body.location,
+  });
 }
 
 export async function addEvent(shipmentId: string, body: any) {

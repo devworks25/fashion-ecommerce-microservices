@@ -1,7 +1,7 @@
 // Order routes, plus private calls from the checkout and shipping Lambdas.
 import type { APIGatewayProxyStructuredResultV2 } from "aws-lambda";
 import { HttpError } from "./db";
-import { createOrder, findOrder, getMyOrder, listMyOrders, setStatus } from "./orders";
+import { createOrder, findOrder, getMyOrder, listMyOrders, setStatus, shipOrder } from "./orders";
 
 function reply(status: number, data: unknown): APIGatewayProxyStructuredResultV2 {
   return {
@@ -41,6 +41,7 @@ async function internal(event: any) {
   try {
     if (event.action === "get") return { order: (await findOrder(event.order_id)) ?? null };
     if (event.action === "create") return { order: await createOrder(event.order) };
+    if (event.action === "ship") return { shipment: await shipOrder(event) };
     if (event.action === "setStatus") {
       return { order: await setStatus(event.order_id, event.from, event.to, event.extra) };
     }

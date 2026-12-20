@@ -6,10 +6,10 @@ const lambda = new LambdaClient({});
 const money = (amount: number) => Math.round(amount * 100) / 100;
 
 // Calls another service through API Gateway, as the same customer.
-async function callApi(method: "GET" | "DELETE", path: string, token: string): Promise<any> {
+async function callApi(method: "GET" | "DELETE", path: string, token: string, version?: number): Promise<any> {
   const response = await fetch(`${process.env.API_URL}${path}`, {
     method,
-    headers: { authorization: token },
+    headers: { authorization: token, ...(version === undefined ? {} : { "x-cart-version": String(version) }) },
     signal: AbortSignal.timeout(15000),
   });
   if (response.status === 404) return undefined;
@@ -98,6 +98,7 @@ async function createPendingOrder(orderId: string, customerId: string, token: st
       quantity: item.quantity,
       line_total: item.line_total,
     })),
+    cart_version: cart.version,
     item_count: cart.item_count,
     subtotal: cart.subtotal,
     shipping_fee: fee,
@@ -140,7 +141,7 @@ export async function checkout(customerId: string, token: string, key: string | 
 
   // The order is already placed, so a failure here must not fail the request.
   try {
-    await callApi("DELETE", "/api/v1/cart", token);
+    if (order.cart_version !== undefined) await callApi("DELETE", "/api/v1/cart", token, order.cart_version);
   } catch (error) {
     console.error("Order placed but the cart was not cleared", orderId, error);
   }

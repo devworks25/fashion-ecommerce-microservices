@@ -45,7 +45,7 @@ async function route(event: APIGatewayProxyEventV2WithJWTAuthorizer): Promise<AP
     case "GET /api/v1/cart":
       return reply(200, await getCart(customerId));
     case "DELETE /api/v1/cart":
-      return reply(200, await clearCart(customerId));
+      return reply(200, await clearCart(customerId, event.headers["x-cart-version"]));
     case "POST /api/v1/cart/items":
       return reply(200, await addItem(customerId, readBody(event)));
     case "PATCH /api/v1/cart/items/{sku}":

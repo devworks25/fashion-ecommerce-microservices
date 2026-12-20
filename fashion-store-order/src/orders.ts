@@ -1,5 +1,5 @@
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
-import { GetCommand, PutCommand, ScanCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { GetCommand, PutCommand, ScanCommand, TransactWriteCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { ORDERS_TABLE, HttpError, db } from "./db";
 
 const lambda = new LambdaClient({});
@@ -36,8 +36,74 @@ async function releaseStock(order: any): Promise<void> {
   if (result.FunctionError) throw new Error(`Inventory failed: ${result.FunctionError}`);
 }
 
-// The only place an order's status changes. "from" lists the statuses it may have now.
+// Only the order service can change order status. Commit the label in the same
+// transaction so a failed write or a concurrent cancellation cannot split them.
+export async function shipOrder(input: {
+  order_id: string;
+  shipment_id: string;
+  tracking_number: string;
+  carrier: string;
+  location?: string;
+}) {
+  const order = await findOrder(input.order_id);
+  if (!order) throw new HttpError(404, "Order not found.");
+  // Older deployments could stop after updating the order. Reuse its label on retry.
+  const repair = order.order_status === "SHIPPED" && order.shipment_id === input.shipment_id && order.tracking_number;
+  if (!repair && order.order_status !== "CONFIRMED") throw new HttpError(409, "Order cannot be shipped.");
+
+  const now = new Date().toISOString();
+  const shipment = {
+    shipment_id: input.shipment_id,
+    order_id: order.order_id,
+    customer_id: order.customer_id,
+    carrier: input.carrier,
+    tracking_number: repair ? order.tracking_number : input.tracking_number,
+    shipping_method: order.shipping_method,
+    shipment_status: "LABEL_CREATED",
+    estimated_delivery_date: order.estimated_delivery_date,
+    shipping_address: order.shipping_address,
+    events: [{ status: "LABEL_CREATED", location: input.location, occurred_at: now }],
+    created_at: now,
+    updated_at: now,
+  };
+  try {
+    await db.send(new TransactWriteCommand({
+      TransactItems: [
+        {
+          Update: {
+            TableName: ORDERS_TABLE,
+            Key: { order_id: order.order_id },
+            UpdateExpression: "SET order_status = :shipped, shipment_id = :id, tracking_number = :tracking, updated_at = :now",
+            ConditionExpression: repair
+              ? "order_status = :shipped AND shipment_id = :id AND tracking_number = :tracking"
+              : "order_status = :confirmed",
+            ExpressionAttributeValues: {
+              ":shipped": "SHIPPED", ":id": shipment.shipment_id, ":tracking": shipment.tracking_number,
+              ":now": now, ...(repair ? {} : { ":confirmed": "CONFIRMED" }),
+            },
+          },
+        },
+        {
+          Put: {
+            TableName: process.env.SHIPMENTS_TABLE!,
+            Item: shipment,
+            ConditionExpression: "attribute_not_exists(shipment_id)",
+          },
+        },
+      ],
+    }));
+  } catch (error: any) {
+    if (error.name === "TransactionCanceledException" &&
+        error.CancellationReasons?.some((r: any) => ["ConditionalCheckFailed", "TransactionConflict"].includes(r.Code))) {
+      throw new HttpError(409, "Order or shipment changed. Refresh and retry.");
+    }
+    throw error;
+  }
+  return shipment;
+}
+
 export async function setStatus(orderId: string, from: string[], to: string, extra: Record<string, string> = {}) {
+  if (to === "SHIPPED") throw new HttpError(409, "Create a shipment to ship an order.");
   let order = await findOrder(orderId);
   if (!order) throw new HttpError(404, "Order not found.");
 
