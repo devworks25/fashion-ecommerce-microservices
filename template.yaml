@@ -1,0 +1,675 @@
+# The 7 services deployed by the pipeline. store-config, the HTTP API and the
+# Okta authorizer were created by hand and are only referenced here.
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+
+Parameters:
+  ApiId:
+    Type: String
+    Default: 00dnntmzzb
+  AuthorizerId:
+    Type: String
+    Default: 9g32bw
+
+Globals:
+  Function:
+    Runtime: nodejs24.x
+    Handler: index.handler
+    MemorySize: 256
+
+Resources:
+
+  # ---------- catalog ----------
+  CategoriesTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: categories-staging
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: category_id, AttributeType: S }
+      KeySchema:
+        - { AttributeName: category_id, KeyType: HASH }
+  ProductsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: products-staging
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: product_id, AttributeType: S }
+      KeySchema:
+        - { AttributeName: product_id, KeyType: HASH }
+  CatalogFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: fashion-store-catalog
+      CodeUri: fashion-store-catalog/dist/
+      Timeout: 10
+      Environment:
+        Variables:
+          CATEGORIES_TABLE: !Ref CategoriesTable
+          PRODUCTS_TABLE: !Ref ProductsTable
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref CategoriesTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref ProductsTable }
+  CatalogIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref ApiId
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt CatalogFunction.Arn
+      PayloadFormatVersion: "2.0"
+  CatalogPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref CatalogFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiId}/*/*"
+  CatalogRoute1:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "GET /api/v1/categories"
+      Target: !Sub "integrations/${CatalogIntegration}"
+      AuthorizationType: NONE
+  CatalogRoute2:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "POST /api/v1/categories"
+      Target: !Sub "integrations/${CatalogIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.admin]
+  CatalogRoute3:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "GET /api/v1/categories/slug/{slug}"
+      Target: !Sub "integrations/${CatalogIntegration}"
+      AuthorizationType: NONE
+  CatalogRoute4:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "GET /api/v1/categories/{category_id}"
+      Target: !Sub "integrations/${CatalogIntegration}"
+      AuthorizationType: NONE
+  CatalogRoute5:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "PATCH /api/v1/categories/{category_id}"
+      Target: !Sub "integrations/${CatalogIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.admin]
+  CatalogRoute6:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "DELETE /api/v1/categories/{category_id}"
+      Target: !Sub "integrations/${CatalogIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.admin]
+  CatalogRoute7:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "GET /api/v1/products"
+      Target: !Sub "integrations/${CatalogIntegration}"
+      AuthorizationType: NONE
+  CatalogRoute8:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "POST /api/v1/products"
+      Target: !Sub "integrations/${CatalogIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.admin]
+  CatalogRoute9:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "GET /api/v1/products/{product_id}"
+      Target: !Sub "integrations/${CatalogIntegration}"
+      AuthorizationType: NONE
+  CatalogRoute10:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "PATCH /api/v1/products/{product_id}"
+      Target: !Sub "integrations/${CatalogIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.admin]
+  CatalogRoute11:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "DELETE /api/v1/products/{product_id}"
+      Target: !Sub "integrations/${CatalogIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.admin]
+  CatalogRoute12:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "POST /api/v1/products/{product_id}/variants"
+      Target: !Sub "integrations/${CatalogIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.admin]
+
+  # ---------- inventory ----------
+  InventoryTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: inventory-staging
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: sku, AttributeType: S }
+      KeySchema:
+        - { AttributeName: sku, KeyType: HASH }
+  InventoryFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: fashion-store-inventory
+      CodeUri: fashion-store-inventory/dist/
+      Timeout: 10
+      Environment:
+        Variables:
+          INVENTORY_TABLE: !Ref InventoryTable
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref InventoryTable }
+  InventoryIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref ApiId
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt InventoryFunction.Arn
+      PayloadFormatVersion: "2.0"
+  InventoryPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref InventoryFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiId}/*/*"
+  InventoryRoute1:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "GET /api/v1/inventory/{sku}"
+      Target: !Sub "integrations/${InventoryIntegration}"
+      AuthorizationType: NONE
+  InventoryRoute2:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "GET /api/v1/inventory/product/{product_id}"
+      Target: !Sub "integrations/${InventoryIntegration}"
+      AuthorizationType: NONE
+  InventoryRoute3:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "POST /api/v1/inventory/check"
+      Target: !Sub "integrations/${InventoryIntegration}"
+      AuthorizationType: NONE
+  InventoryRoute4:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "POST /api/v1/inventory/{sku}/restock"
+      Target: !Sub "integrations/${InventoryIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.admin]
+  InventoryRoute5:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "PUT /api/v1/inventory/{sku}"
+      Target: !Sub "integrations/${InventoryIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.admin]
+
+  # ---------- customer ----------
+  CustomersTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: customers-staging
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: customer_id, AttributeType: S }
+      KeySchema:
+        - { AttributeName: customer_id, KeyType: HASH }
+  CustomerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: fashion-store-customer
+      CodeUri: fashion-store-customer/dist/
+      Timeout: 10
+      Environment:
+        Variables:
+          CUSTOMERS_TABLE: !Ref CustomersTable
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref CustomersTable }
+  CustomerIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref ApiId
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt CustomerFunction.Arn
+      PayloadFormatVersion: "2.0"
+  CustomerPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref CustomerFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiId}/*/*"
+  CustomerRoute1:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "POST /api/v1/customers/me"
+      Target: !Sub "integrations/${CustomerIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.customer]
+  CustomerRoute2:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "GET /api/v1/customers/me"
+      Target: !Sub "integrations/${CustomerIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.customer]
+  CustomerRoute3:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "PATCH /api/v1/customers/me"
+      Target: !Sub "integrations/${CustomerIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.customer]
+  CustomerRoute4:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "GET /api/v1/customers/me/addresses"
+      Target: !Sub "integrations/${CustomerIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.customer]
+  CustomerRoute5:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "POST /api/v1/customers/me/addresses"
+      Target: !Sub "integrations/${CustomerIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.customer]
+  CustomerRoute6:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "PATCH /api/v1/customers/me/addresses/{address_id}"
+      Target: !Sub "integrations/${CustomerIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.customer]
+  CustomerRoute7:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "DELETE /api/v1/customers/me/addresses/{address_id}"
+      Target: !Sub "integrations/${CustomerIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.customer]
+  CustomerRoute8:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "GET /api/v1/customers/{customer_id}"
+      Target: !Sub "integrations/${CustomerIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.admin]
+
+  # ---------- order ----------
+  OrdersTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: orders-staging
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: order_id, AttributeType: S }
+      KeySchema:
+        - { AttributeName: order_id, KeyType: HASH }
+  OrderFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: fashion-store-order
+      CodeUri: fashion-store-order/dist/
+      Timeout: 15
+      Environment:
+        Variables:
+          ORDERS_TABLE: !Ref OrdersTable
+          INVENTORY_FUNCTION_NAME: !Ref InventoryFunction
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref OrdersTable }
+        - LambdaInvokePolicy: { FunctionName: !Ref InventoryFunction }
+  OrderIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref ApiId
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt OrderFunction.Arn
+      PayloadFormatVersion: "2.0"
+  OrderPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref OrderFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiId}/*/*"
+  OrderRoute1:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "GET /api/v1/orders"
+      Target: !Sub "integrations/${OrderIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.customer]
+  OrderRoute2:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "GET /api/v1/orders/{order_id}"
+      Target: !Sub "integrations/${OrderIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.customer]
+  OrderRoute3:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "POST /api/v1/orders/{order_id}/cancel"
+      Target: !Sub "integrations/${OrderIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.customer]
+  OrderRoute4:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "GET /api/v1/orders/admin/{order_id}"
+      Target: !Sub "integrations/${OrderIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.admin]
+  OrderRoute5:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "PATCH /api/v1/orders/admin/{order_id}/status"
+      Target: !Sub "integrations/${OrderIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.admin]
+
+  # ---------- cart ----------
+  CartTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: cart-staging
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: customer_id, AttributeType: S }
+        - { AttributeName: sku, AttributeType: S }
+      KeySchema:
+        - { AttributeName: customer_id, KeyType: HASH }
+        - { AttributeName: sku, KeyType: RANGE }
+  CartFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: fashion-store-cart
+      CodeUri: fashion-store-cart/dist/
+      Timeout: 29
+      Environment:
+        Variables:
+          CART_TABLE: !Ref CartTable
+          API_URL: !Sub "https://${ApiId}.execute-api.${AWS::Region}.amazonaws.com"
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref CartTable }
+  CartIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref ApiId
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt CartFunction.Arn
+      PayloadFormatVersion: "2.0"
+  CartPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref CartFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiId}/*/*"
+  CartRoute1:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "GET /api/v1/cart"
+      Target: !Sub "integrations/${CartIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.customer]
+  CartRoute2:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "DELETE /api/v1/cart"
+      Target: !Sub "integrations/${CartIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.customer]
+  CartRoute3:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "POST /api/v1/cart/items"
+      Target: !Sub "integrations/${CartIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.customer]
+  CartRoute4:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "PATCH /api/v1/cart/items/{sku}"
+      Target: !Sub "integrations/${CartIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.customer]
+  CartRoute5:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "DELETE /api/v1/cart/items/{sku}"
+      Target: !Sub "integrations/${CartIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.customer]
+
+  # ---------- shipping ----------
+  ShipmentsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: shipments-staging
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: shipment_id, AttributeType: S }
+      KeySchema:
+        - { AttributeName: shipment_id, KeyType: HASH }
+  ShippingFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: fashion-store-shipping
+      CodeUri: fashion-store-shipping/dist/
+      Timeout: 29
+      Environment:
+        Variables:
+          SHIPMENTS_TABLE: !Ref ShipmentsTable
+          ORDER_FUNCTION_NAME: !Ref OrderFunction
+          API_URL: !Sub "https://${ApiId}.execute-api.${AWS::Region}.amazonaws.com"
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref ShipmentsTable }
+        - LambdaInvokePolicy: { FunctionName: !Ref OrderFunction }
+  ShippingIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref ApiId
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt ShippingFunction.Arn
+      PayloadFormatVersion: "2.0"
+  ShippingPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ShippingFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiId}/*/*"
+  ShippingRoute1:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "GET /api/v1/shipping/quote"
+      Target: !Sub "integrations/${ShippingIntegration}"
+      AuthorizationType: NONE
+  ShippingRoute2:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "GET /api/v1/shipping/track/{tracking_number}"
+      Target: !Sub "integrations/${ShippingIntegration}"
+      AuthorizationType: NONE
+  ShippingRoute3:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "GET /api/v1/shipping/quote/cart"
+      Target: !Sub "integrations/${ShippingIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.customer]
+  ShippingRoute4:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "GET /api/v1/shipping/orders/{order_id}"
+      Target: !Sub "integrations/${ShippingIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.customer]
+  ShippingRoute5:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "POST /api/v1/shipping/shipments"
+      Target: !Sub "integrations/${ShippingIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.admin]
+  ShippingRoute6:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "GET /api/v1/shipping/shipments"
+      Target: !Sub "integrations/${ShippingIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.admin]
+  ShippingRoute7:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "GET /api/v1/shipping/shipments/{shipment_id}"
+      Target: !Sub "integrations/${ShippingIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.admin]
+  ShippingRoute8:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "POST /api/v1/shipping/shipments/{shipment_id}/events"
+      Target: !Sub "integrations/${ShippingIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.admin]
+
+  # ---------- checkout ----------
+  CheckoutFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: fashion-store-checkout
+      CodeUri: fashion-store-checkout/dist/
+      Timeout: 29
+      Environment:
+        Variables:
+          INVENTORY_FUNCTION_NAME: !Ref InventoryFunction
+          ORDER_FUNCTION_NAME: !Ref OrderFunction
+          API_URL: !Sub "https://${ApiId}.execute-api.${AWS::Region}.amazonaws.com"
+      Policies:
+        - LambdaInvokePolicy: { FunctionName: !Ref InventoryFunction }
+        - LambdaInvokePolicy: { FunctionName: !Ref OrderFunction }
+  CheckoutIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref ApiId
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt CheckoutFunction.Arn
+      PayloadFormatVersion: "2.0"
+  CheckoutPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref CheckoutFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiId}/*/*"
+  CheckoutRoute1:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiId
+      RouteKey: "POST /api/v1/orders/checkout"
+      Target: !Sub "integrations/${CheckoutIntegration}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AuthorizerId
+      AuthorizationScopes: [fashion.customer]

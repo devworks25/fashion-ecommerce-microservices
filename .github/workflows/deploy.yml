@@ -1,0 +1,51 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # lets GitHub sign in to AWS without stored keys
+
+concurrency: deploy
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Type check and build every service
+        run: |
+          for dir in fashion-store-*/; do
+            echo "== $dir"
+            (cd "$dir" && npm ci && npm run build)
+          done
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::634670495093:role/fashion-store-github-deploy
+          aws-region: us-east-1
+      - uses: aws-actions/setup-sam@v2
+        with:
+          use-installer: true
+
+      # store-config was created by hand, so only its code is updated.
+      - name: Update store-config
+        run: |
+          zip -j store-config.zip fashion-store-store-config/dist/index.js
+          aws lambda update-function-code --function-name fashion-store-config \
+            --zip-file fileb://store-config.zip > /dev/null
+          aws lambda wait function-updated --function-name fashion-store-config
+
+      - name: Deploy the other services
+        run: |
+          account=$(aws sts get-caller-identity --query Account --output text)
+          sam deploy --template-file template.yaml --stack-name fashion-store \
+            --s3-bucket "fashion-store-deploy-$account-us-east-1" \
+            --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset
