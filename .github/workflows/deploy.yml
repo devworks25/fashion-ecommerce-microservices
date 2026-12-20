@@ -7,12 +7,35 @@ on:
 
 permissions:
   contents: read
-  id-token: write # lets GitHub sign in to AWS without stored keys
 
 concurrency: deploy
 
 jobs:
-  deploy:
+  test:
+    name: 1. Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: aws-actions/setup-sam@v2
+        with:
+          use-installer: true
+
+      - name: Type check every service
+        run: |
+          for dir in fashion-store-*/; do
+            echo "== $dir"
+            (cd "$dir" && npm ci && npx tsc)
+          done
+
+      - name: Check the template
+        run: sam validate --lint --template-file template.yaml --region us-east-1
+
+  build:
+    name: 2. Build
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,12 +43,30 @@ jobs:
         with:
           node-version: 24
 
-      - name: Type check and build every service
+      - name: Build every service
         run: |
           for dir in fashion-store-*/; do
             echo "== $dir"
             (cd "$dir" && npm ci && npm run build)
           done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lambda-code
+          path: fashion-store-*/dist/
+
+  deploy:
+    name: 3. Deploy
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # lets GitHub sign in to AWS without stored keys
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: lambda-code
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -49,3 +90,24 @@ jobs:
           sam deploy --template-file template.yaml --stack-name fashion-store \
             --s3-bucket "fashion-store-deploy-$account-us-east-1" \
             --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset
+
+  verify:
+    name: 4. Verify
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call the live API
+        run: |
+          api=https://00dnntmzzb.execute-api.us-east-1.amazonaws.com/api/v1
+
+          check() { # path, expected status
+            status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 --retry 3 "$api/$1")
+            echo "$1 -> $status (expected $2)"
+            [ "$status" = "$2" ]
+          }
+
+          check store-config 200
+          check categories 200
+          check products 200
+          check "shipping/quote?subtotal=500" 200
+          check cart 401 # no token, so API Gateway must refuse
