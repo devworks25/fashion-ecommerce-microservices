@@ -1,0 +1,16 @@
+{
+  "name": "fashion-store-inventory",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "tsc && esbuild src/handler.ts --bundle --platform=node --target=node24 --external:@aws-sdk/* --outfile=dist/index.js"
+  },
+  "devDependencies": {
+    "@aws-sdk/client-dynamodb": "^3.0.0",
+    "@aws-sdk/lib-dynamodb": "^3.0.0",
+    "@types/aws-lambda": "^8.10.0",
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.6.0"
+  }
+}

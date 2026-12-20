@@ -1,0 +1,9 @@
+node_modules/
+dist/
+*.zip
+.env
+.DS_Store
+.aws-sam/
+
+# Separate repository
+fashion-ecommerce-api/
